@@ -12,20 +12,24 @@ import com.musicflow.app.youtube.YouTubeRepository
 
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
-    val database: MusicFlowDatabase = MusicFlowDatabase.getInstance(appContext)
-    val preferencesRepository: PreferencesRepository = PreferencesRepository(appContext)
-    val networkMonitor: NetworkMonitor = NetworkMonitor(appContext)
-    val localAudioScanner: LocalAudioScanner = LocalAudioScanner(appContext)
-    val musicRepository: MusicRepository = MusicRepository(localAudioScanner)
-    val libraryRepository: LibraryRepository = LibraryRepository(database, preferencesRepository)
-    val youTubeRepository: YouTubeRepository = YouTubeRepository(
-        context = appContext,
-        cacheDao = database.youTubeCacheDao(),
-        preferences = preferencesRepository,
-        networkMonitor = networkMonitor
-    )
-    val playerController: MusicPlayerController = MusicPlayerController(
-        context = appContext,
-        preferences = preferencesRepository
-    )
+    val preferencesRepository: PreferencesRepository by lazy { PreferencesRepository(appContext) }
+    val database: MusicFlowDatabase by lazy { MusicFlowDatabase.getInstance(appContext) }
+    val networkMonitor: NetworkMonitor by lazy { NetworkMonitor(appContext) }
+    val localAudioScanner: LocalAudioScanner by lazy { LocalAudioScanner(appContext) }
+    val musicRepository: MusicRepository by lazy { MusicRepository(localAudioScanner) }
+    val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, preferencesRepository) }
+    val youTubeRepository: YouTubeRepository by lazy {
+        YouTubeRepository(
+            context = appContext,
+            cacheDao = database.youTubeCacheDao(),
+            preferences = preferencesRepository,
+            networkMonitor = networkMonitor
+        )
+    }
+    val playerController: MusicPlayerController by lazy {
+        MusicPlayerController(
+            context = appContext,
+            preferences = preferencesRepository
+        )
+    }
 }

@@ -44,8 +44,8 @@ class YouTubeRepository(
         val httpCache = Cache(File(context.cacheDir, "youtube_http_cache"), 10L * 1024L * 1024L)
         val client = OkHttpClient.Builder()
             .cache(httpCache)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
             .build()
 
         Retrofit.Builder()
@@ -108,9 +108,7 @@ class YouTubeRepository(
                 )
             }.distinctBy { "${it.type}_${it.id}" }
 
-            // Double-check embeddability for all returned video items (costs only 1 quota unit)
-            val filtered = filterEmbeddableItems(rawItems, apiKey)
-            YouTubePage(items = filtered, nextPageToken = response.nextPageToken, fromCache = false)
+            YouTubePage(items = rawItems, nextPageToken = response.nextPageToken, fromCache = false)
         }
     }
 

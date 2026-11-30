@@ -61,14 +61,6 @@ class BackgroundWebView(context: Context) : WebView(context) {
             super.onWindowVisibilityChanged(visibility)
         }
     }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        if (keepAliveInBackground && visibility != View.VISIBLE) {
-            super.onVisibilityChanged(changedView, View.VISIBLE)
-        } else {
-            super.onVisibilityChanged(changedView, visibility)
-        }
-    }
 }
 
 class YouTubePlayerHandle {
@@ -170,11 +162,11 @@ fun OfficialYouTubeEmbeddedPlayer(
         videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
     }
 
-    // Auto-skip to next playable track only when owner truly disabled embedding (100/101/150)
+    // Auto-skip to next track only when the owner truly blocked embedding
     LaunchedEffect(playerErrorCode, hasNext, safeVideoId) {
         val code = playerErrorCode
         if (code != null && hasNext && (code == 100 || code == 101 || code == 150)) {
-            delay(2000L)
+            delay(1800L)
             onSkipToNext()
         }
     }
@@ -218,6 +210,7 @@ fun OfficialYouTubeEmbeddedPlayer(
                         domStorageEnabled = true
                         mediaPlaybackRequiresUserGesture = false
                         loadsImagesAutomatically = true
+                        cacheMode = WebSettings.LOAD_DEFAULT
                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         useWideViewPort = true
                         loadWithOverviewMode = true
@@ -229,7 +222,6 @@ fun OfficialYouTubeEmbeddedPlayer(
                                 post {
                                     playerHandle.markReady(true)
                                     isLoading = false
-                                    playerHandle.play()
                                 }
                             },
                             onStateCallback = { state ->
@@ -243,9 +235,7 @@ fun OfficialYouTubeEmbeddedPlayer(
                                             playerErrorCode = null
                                             onPlaybackStarted()
                                         }
-                                        0 -> {
-                                            onVideoEnded()
-                                        }
+                                        0 -> onVideoEnded()
                                     }
                                 }
                             },
@@ -396,10 +386,6 @@ fun OfficialYouTubeEmbeddedPlayer(
 }
 
 private fun buildOfficialIframeHtml(videoId: String): String {
-    val encodedOrigin = "https%3A%2F%2Fmusicflow.app"
-    val embedSrc = "https://www.youtube.com/embed/$videoId" +
-        "?enablejsapi=1&autoplay=1&controls=1&fs=1&rel=0&playsinline=1&origin=$encodedOrigin"
-
     return """
         <!DOCTYPE html>
         <html>
@@ -419,7 +405,6 @@ private fun buildOfficialIframeHtml(videoId: String): String {
                 #player {
                     width: 100%;
                     height: 100%;
-                    border: 0;
                 }
             </style>
             <script>
@@ -428,26 +413,32 @@ private fun buildOfficialIframeHtml(videoId: String): String {
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
                     document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
                     window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
-                    window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
                 } catch (err) {}
             </script>
         </head>
         <body>
-            <iframe
-                id="player"
-                src="$embedSrc"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                allowfullscreen>
-            </iframe>
+            <div id="player"></div>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
                 var player;
                 function onYouTubeIframeAPIReady() {
                     player = new YT.Player('player', {
+                        width: '100%',
+                        height: '100%',
+                        videoId: '$videoId',
+                        playerVars: {
+                            autoplay: 1,
+                            controls: 1,
+                            fs: 1,
+                            rel: 0,
+                            playsinline: 1,
+                            enablejsapi: 1,
+                            origin: '$EMBED_ORIGIN'
+                        },
                         events: {
                             'onReady': function(event) {
                                 if (window.AndroidBridge) { window.AndroidBridge.onPlayerReady(); }
+                                try { event.target.playVideo(); } catch (e) {}
                             },
                             'onStateChange': function(event) {
                                 if (window.AndroidBridge) { window.AndroidBridge.onStateChange(event.data); }

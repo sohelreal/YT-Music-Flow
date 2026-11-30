@@ -53,9 +53,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             val hasKey = container.youTubeRepository.hasConfiguredApiKey()
             _uiState.update { it.copy(apiKeyConfigured = hasKey) }
             if (hasKey) {
+                // Load 1 fast chart (1 quota unit) immediately so startup is instant
                 loadSection("trending_music", forceRefresh)
-                loadSection("bengali_music", forceRefresh)
-                loadSection("english_music", forceRefresh)
             }
         }
     }

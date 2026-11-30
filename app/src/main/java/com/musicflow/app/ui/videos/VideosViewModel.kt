@@ -37,8 +37,11 @@ class VideosViewModel(private val container: AppContainer) : ViewModel() {
     private val _uiState = MutableStateFlow(VideosUiState())
     val uiState: StateFlow<VideosUiState> = _uiState.asStateFlow()
 
-    init {
-        loadCategory(_uiState.value.selectedCategory, forceRefresh = false)
+    fun ensureLoaded() {
+        val st = _uiState.value
+        if (st.items.isEmpty() && !st.isLoading && st.activeCollectionTitle == null) {
+            loadCategory(st.selectedCategory, forceRefresh = false)
+        }
     }
 
     fun selectLanguage(lang: LanguageOption) {

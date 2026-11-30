@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
@@ -127,7 +128,7 @@ fun MusicFlowAppRoot(
     var isVideoFullscreen by remember { mutableStateOf(false) }
 
     val activeYouTubeItem = activeYouTubeQueue.getOrNull(activeYouTubeIndex)
-    val isYouTubePlaying = ytPlayerState == 1 || ytPlayerState == 3
+    val isYouTubePlaying = ytPlayerState == 1 || ytPlayerState == 3 || ytPlayerState == -1
     val hasNextYouTube = activeYouTubeIndex < activeYouTubeQueue.lastIndex
     val hasPrevYouTube = activeYouTubeIndex > 0
 
@@ -379,11 +380,11 @@ fun MusicFlowAppRoot(
                             }
                         )
                 } else {
-                    // Keep WebView mounted & active at 1dp while user browses other screens
+                    // Keep full-size WebView offscreen so Back/expand is instant with zero video decoder resize
                     Modifier
-                        .size(1.dp)
-                        .alpha(0.01f)
-                        .align(Alignment.BottomStart)
+                        .fillMaxSize()
+                        .offset(x = (-5000).dp)
+                        .alpha(0f)
                 }
             ) {
                 if (showFullPlayer && !isInPipMode && !isVideoFullscreen) {
@@ -435,10 +436,8 @@ fun MusicFlowAppRoot(
                     onFullscreenChanged = { isVideoFullscreen = it },
                     modifier = if (isInPipMode) {
                         Modifier.fillMaxSize()
-                    } else if (showFullPlayer) {
-                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                     } else {
-                        Modifier.size(1.dp)
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                     }
                 )
 

@@ -10,8 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
@@ -32,8 +30,6 @@ object YouTubePlaybackBus {
 class YouTubeBackgroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
-    private var audioManager: AudioManager? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
     private var noisyReceiverRegistered = false
 
     private var currentTitle: String = "MusicFlow"
@@ -51,7 +47,6 @@ class YouTubeBackgroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MusicFlow:BackgroundPlaybackWakeLock")
             ?.apply { setReferenceCounted(false) }
@@ -72,29 +67,20 @@ class YouTubeBackgroundService : Service() {
                 currentChannel = intent.getStringExtra(EXTRA_CHANNEL).orEmpty().ifBlank { "Background Audio" }
                 isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
                 if (isPlaying) {
-                    requestAudioFocus()
                     acquireWakeLock()
                 } else {
                     releaseWakeLock()
                 }
                 startOrUpdateForeground()
             }
-            ACTION_PLAY_PAUSE -> {
-                YouTubePlaybackBus.onTogglePlayPause?.invoke()
-            }
-            ACTION_NEXT -> {
-                YouTubePlaybackBus.onNext?.invoke()
-            }
-            ACTION_PREV -> {
-                YouTubePlaybackBus.onPrevious?.invoke()
-            }
+            ACTION_PLAY_PAUSE -> YouTubePlaybackBus.onTogglePlayPause?.invoke()
+            ACTION_NEXT -> YouTubePlaybackBus.onNext?.invoke()
+            ACTION_PREV -> YouTubePlaybackBus.onPrevious?.invoke()
             ACTION_STOP -> {
                 YouTubePlaybackBus.onStop?.invoke()
                 stopServiceCleanly()
             }
-            else -> {
-                startOrUpdateForeground()
-            }
+            else -> startOrUpdateForeground()
         }
         return START_NOT_STICKY
     }
@@ -113,13 +99,11 @@ class YouTubeBackgroundService : Service() {
             runCatching { unregisterReceiver(becomingNoisyReceiver) }
             noisyReceiverRegistered = false
         }
-        abandonAudioFocus()
         releaseWakeLock()
         super.onDestroy()
     }
 
     private fun stopServiceCleanly() {
-        abandonAudioFocus()
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -201,31 +185,6 @@ class YouTubeBackgroundService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             nm?.createNotificationChannel(channel)
         }
-    }
-
-    private fun requestAudioFocus() {
-        val am = audioManager ?: return
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(attrs)
-            .setOnAudioFocusChangeListener { focusChange ->
-                if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                    YouTubePlaybackBus.onPauseOnly?.invoke()
-                }
-            }
-            .build()
-        audioFocusRequest = req
-        am.requestAudioFocus(req)
-    }
-
-    private fun abandonAudioFocus() {
-        audioFocusRequest?.let { req ->
-            runCatching { audioManager?.abandonAudioFocusRequest(req) }
-        }
-        audioFocusRequest = null
     }
 
     private fun acquireWakeLock() {

@@ -127,8 +127,11 @@ class MusicViewModel(private val container: AppContainer) : ViewModel() {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicUiState())
 
-    init {
-        loadWorldMusic(_worldMusicState.value.selectedRegion, forceRefresh = false)
+    fun ensureWorldMusicLoaded() {
+        val st = _worldMusicState.value
+        if (st.tracks.isEmpty() && !st.isLoading) {
+            loadWorldMusic(st.selectedRegion, forceRefresh = false)
+        }
     }
 
     fun setSourceMode(mode: MusicSourceMode) {

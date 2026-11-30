@@ -3,6 +3,7 @@ package com.musicflow.app.ui.videos
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,10 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -74,7 +75,6 @@ fun VideoPlayerDetailsPanel(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Dedicated Transport Controls: Previous | Play/Pause | Stop | Next Track
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -117,75 +117,77 @@ fun VideoPlayerDetailsPanel(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(text = item.title, style = MaterialTheme.typography.titleLarge)
+            item(key = "header_meta") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(text = item.title, style = MaterialTheme.typography.titleLarge)
 
-            Text(
-                text = buildString {
-                    append(item.channelTitle.ifBlank { "YouTube" })
-                    if (item.publishedAt.isNotBlank()) {
-                        append(" • ")
-                        append(item.publishedAt)
-                    }
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                    Text(
+                        text = buildString {
+                            append(item.channelTitle.ifBlank { "YouTube" })
+                            if (item.publishedAt.isNotBlank()) {
+                                append(" • ")
+                                append(item.publishedAt)
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-            // Watch Later & Save actions
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = isWatchLater,
-                    onClick = { scope.launch { container.libraryRepository.toggleWatchLater(item, isWatchLater) } },
-                    label = { Text("Watch Later") },
-                    leadingIcon = { Icon(Icons.Rounded.WatchLater, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                )
-                FilterChip(
-                    selected = isSaved,
-                    onClick = { scope.launch { container.libraryRepository.toggleSavedVideo(item, isSaved) } },
-                    label = { Text(if (isSaved) "Saved" else "Save") },
-                    leadingIcon = {
-                        Icon(
-                            if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = isWatchLater,
+                            onClick = { scope.launch { container.libraryRepository.toggleWatchLater(item, isWatchLater) } },
+                            label = { Text("Watch Later") },
+                            leadingIcon = { Icon(Icons.Rounded.WatchLater, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        )
+                        FilterChip(
+                            selected = isSaved,
+                            onClick = { scope.launch { container.libraryRepository.toggleSavedVideo(item, isSaved) } },
+                            label = { Text(if (isSaved) "Saved" else "Save") },
+                            leadingIcon = {
+                                Icon(
+                                    if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         )
                     }
-                )
+                }
             }
 
             if (queue.size > 1) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Up Next (${queue.size} tracks)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    queue.forEachIndexed { idx, qItem ->
-                        val isCurrent = idx == safeIndex
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSelectIndex(idx) },
-                            color = if (isCurrent) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                        ) {
-                            YouTubeListRow(
-                                item = qItem,
-                                onClick = { onSelectIndex(idx) }
-                            )
+                item(key = "hdr_up_next") {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Up Next (${queue.size} tracks)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                itemsIndexed(queue, key = { idx, qItem -> "q_${idx}_${qItem.id}" }) { idx, qItem ->
+                    val isCurrent = idx == safeIndex
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelectIndex(idx) },
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
                         }
+                    ) {
+                        YouTubeListRow(
+                            item = qItem,
+                            onClick = { onSelectIndex(idx) }
+                        )
                     }
                 }
             }

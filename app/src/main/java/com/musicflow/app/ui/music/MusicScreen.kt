@@ -114,7 +114,14 @@ fun MusicScreen(
         }
     }
 
-    LaunchedEffect(hasPermission) {
+    LaunchedEffect(sourceMode) {
+        if (sourceMode == MusicSourceMode.WORLD_HITS) {
+            viewModel.ensureWorldMusicLoaded()
+        }
+    }
+
+    LaunchedEffect(hasPermission, sourceMode) {
+        if (sourceMode != MusicSourceMode.LOCAL_DEVICE) return@LaunchedEffect
         if (hasPermission) viewModel.scanDeviceMusic()
         if (AudioPermissionHelper.requiresNotificationPermission() &&
             !AudioPermissionHelper.hasNotificationPermission(context)
