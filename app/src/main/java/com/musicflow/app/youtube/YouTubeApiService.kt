@@ -14,7 +14,7 @@ interface YouTubeApiService {
         @Query("part") part: String = "snippet",
         @Query("q") query: String,
         @Query("type") type: String = "video",
-        @Query("maxResults") maxResults: Int = 15,
+        @Query("maxResults") maxResults: Int = 20,
         @Query("pageToken") pageToken: String? = null,
         @Query("relevanceLanguage") relevanceLanguage: String? = null,
         @Query("eventType") eventType: String? = null,
@@ -26,12 +26,19 @@ interface YouTubeApiService {
 
     @GET("videos")
     suspend fun getMostPopularVideos(
-        @Query("part") part: String = "snippet",
+        @Query("part") part: String = "snippet,status",
         @Query("chart") chart: String = "mostPopular",
         @Query("videoCategoryId") videoCategoryId: String? = "10",
         @Query("regionCode") regionCode: String = "US",
-        @Query("maxResults") maxResults: Int = 15,
+        @Query("maxResults") maxResults: Int = 25,
         @Query("pageToken") pageToken: String? = null,
+        @Query("key") apiKey: String
+    ): YouTubeVideosResponse
+
+    @GET("videos")
+    suspend fun getVideoStatuses(
+        @Query("part") part: String = "status",
+        @Query("id") videoIds: String,
         @Query("key") apiKey: String
     ): YouTubeVideosResponse
 
@@ -39,7 +46,7 @@ interface YouTubeApiService {
     suspend fun getPlaylistItems(
         @Query("part") part: String = "snippet",
         @Query("playlistId") playlistId: String,
-        @Query("maxResults") maxResults: Int = 20,
+        @Query("maxResults") maxResults: Int = 25,
         @Query("pageToken") pageToken: String? = null,
         @Query("key") apiKey: String
     ): YouTubePlaylistItemsResponse

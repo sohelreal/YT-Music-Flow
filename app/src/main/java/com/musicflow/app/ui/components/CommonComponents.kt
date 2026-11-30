@@ -669,3 +669,77 @@ fun EqualizerDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
 }
+
+@Composable
+fun YouTubeMiniPlayerBar(
+    item: YouTubeItem,
+    isPlaying: Boolean,
+    hasNext: Boolean,
+    onBarClick: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onStop: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onBarClick),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 6.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(58.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
+                AsyncImage(
+                    model = item.thumbnailUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.channelTitle.ifBlank { "Now Playing" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onTogglePlayPause) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play"
+                )
+            }
+            IconButton(onClick = onStop) {
+                Icon(imageVector = Icons.Rounded.Stop, contentDescription = "Stop")
+            }
+            if (hasNext) {
+                IconButton(onClick = onNext) {
+                    Icon(imageVector = Icons.Rounded.SkipNext, contentDescription = "Next track")
+                }
+            }
+        }
+    }
+}

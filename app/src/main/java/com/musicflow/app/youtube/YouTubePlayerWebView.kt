@@ -2,6 +2,7 @@ package com.musicflow.app.youtube
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.ViewGroup
@@ -23,8 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,17 +48,60 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.musicflow.app.utilities.ShareHelper
+import kotlinx.coroutines.delay
+
+/**
+ * Custom WebView that keeps reporting VISIBLE window visibility while background
+ * playback is enabled so audio continues playing when the phone screen locks or
+ * when the player is minimized inside the app.
+ */
+class BackgroundWebView(context: Context) : WebView(context) {
+    @Volatile
+    var keepAliveInBackground: Boolean = true
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        if (keepAliveInBackground && visibility != View.VISIBLE) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        if (keepAliveInBackground && visibility != View.VISIBLE) {
+            super.onVisibilityChanged(changedView, View.VISIBLE)
+        } else {
+            super.onVisibilityChanged(changedView, visibility)
+        }
+    }
+}
 
 class YouTubePlayerHandle {
     @Volatile
-    private var webView: WebView? = null
+    private var webView: BackgroundWebView? = null
 
-    internal fun attach(view: WebView?) {
+    @Volatile
+    private var isApiReady: Boolean = false
+
+    internal fun attach(view: BackgroundWebView?) {
         webView = view
+    }
+
+    internal fun markReady(ready: Boolean) {
+        isApiReady = ready
+    }
+
+    fun loadVideo(videoId: String): Boolean {
+        val wv = webView ?: return false
+        if (!isApiReady) return false
+        val safe = videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+        wv.post {
+            wv.evaluateJavascript(
+                "if (window.player && window.player.loadVideoById) { window.player.loadVideoById('$safe'); }",
+                null
+            )
+        }
+        return true
     }
 
     fun play() {
@@ -106,54 +151,43 @@ class YouTubePlayerBridge(
 @Composable
 fun OfficialYouTubeEmbeddedPlayer(
     videoId: String,
-    isInPipMode: Boolean,
+    hasNext: Boolean,
     playerHandle: YouTubePlayerHandle,
     onPlaybackStarted: () -> Unit,
     onPlayerStateChanged: (Int) -> Unit,
     onVideoEnded: () -> Unit,
+    onSkipToNext: () -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     var isLoading by remember(videoId) { mutableStateOf(true) }
     var playerErrorCode by remember(videoId) { mutableStateOf<Int?>(null) }
     var reloadTrigger by remember(videoId) { mutableIntStateOf(0) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewRef by remember { mutableStateOf<BackgroundWebView?>(null) }
 
     val safeVideoId = remember(videoId) {
         videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
     }
 
-    DisposableEffect(lifecycleOwner, isInPipMode) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    val enteringOrInPip = isInPipMode || (activity?.isInPictureInPictureMode == true)
-                    if (!enteringOrInPip) {
-                        playerHandle.pause()
-                        webViewRef?.onPause()
-                    }
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    webViewRef?.onResume()
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+    // Auto-skip to next playable track if owner disabled embedding on this video
+    LaunchedEffect(playerErrorCode, hasNext, safeVideoId) {
+        val code = playerErrorCode
+        if (code != null && hasNext && (code == 100 || code == 101 || code == 150 || code == 152 || code == 153)) {
+            delay(1800L)
+            onSkipToNext()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            playerHandle.markReady(false)
             playerHandle.attach(null)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             webViewRef?.apply {
+                keepAliveInBackground = false
                 loadUrl("about:blank")
                 stopLoading()
                 destroy()
@@ -166,137 +200,143 @@ fun OfficialYouTubeEmbeddedPlayer(
         modifier = modifier.background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
-        if (playerErrorCode == null) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    val customViewContainer = activity?.window?.decorView as? ViewGroup
-                    var activeCustomView: View? = null
-                    var activeCallback: WebChromeClient.CustomViewCallback? = null
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val customViewContainer = activity?.window?.decorView as? ViewGroup
+                var activeCustomView: View? = null
+                var activeCallback: WebChromeClient.CustomViewCallback? = null
 
-                    WebView(ctx).apply {
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        setBackgroundColor(android.graphics.Color.BLACK)
+                BackgroundWebView(ctx).apply {
+                    keepAliveInBackground = true
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(android.graphics.Color.BLACK)
 
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            mediaPlaybackRequiresUserGesture = false
-                            loadsImagesAutomatically = true
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                        }
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        mediaPlaybackRequiresUserGesture = false
+                        loadsImagesAutomatically = true
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+                    }
 
-                        addJavascriptInterface(
-                            YouTubePlayerBridge(
-                                onReadyCallback = {
-                                    post { isLoading = false }
-                                },
-                                onStateCallback = { state ->
-                                    post {
-                                        onPlayerStateChanged(state)
-                                        when (state) {
-                                            1 -> {
-                                                isLoading = false
-                                                onPlaybackStarted()
-                                            }
-                                            0 -> {
-                                                onVideoEnded()
-                                            }
+                    addJavascriptInterface(
+                        YouTubePlayerBridge(
+                            onReadyCallback = {
+                                post {
+                                    playerHandle.markReady(true)
+                                    isLoading = false
+                                    playerHandle.play()
+                                }
+                            },
+                            onStateCallback = { state ->
+                                post {
+                                    onPlayerStateChanged(state)
+                                    when (state) {
+                                        1 -> {
+                                            isLoading = false
+                                            playerErrorCode = null
+                                            onPlaybackStarted()
+                                        }
+                                        0 -> {
+                                            onVideoEnded()
                                         }
                                     }
-                                },
-                                onErrorCallback = { code ->
-                                    post {
-                                        isLoading = false
-                                        playerErrorCode = code
-                                    }
                                 }
-                            ),
-                            "AndroidBridge"
-                        )
-
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                val url = request?.url?.toString().orEmpty()
-                                val isEmbedFrame = url.contains("youtube.com/embed") ||
-                                    url.contains("youtube-nocookie.com/embed") ||
-                                    url.contains("youtube.com/iframe_api")
-                                return if (isEmbedFrame) {
-                                    false
-                                } else {
-                                    ShareHelper.openYouTubeExternally(ctx, safeVideoId)
-                                    true
+                            },
+                            onErrorCallback = { code ->
+                                post {
+                                    isLoading = false
+                                    playerErrorCode = code
                                 }
                             }
+                        ),
+                        "AndroidBridge"
+                    )
+
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val url = request?.url?.toString().orEmpty()
+                            val isAllowed = url.contains("youtube.com/embed") ||
+                                url.contains("youtube-nocookie.com/embed") ||
+                                url.contains("youtube.com/iframe_api") ||
+                                url.contains("googlevideo.com")
+                            return !isAllowed
                         }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                if (view == null || customViewContainer == null) {
-                                    callback?.onCustomViewHidden()
-                                    return
-                                }
-                                activeCustomView?.let { customViewContainer.removeView(it) }
-                                activeCustomView = view
-                                activeCallback = callback
-                                customViewContainer.addView(
-                                    view,
-                                    ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                )
-                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                onFullscreenChanged(true)
-                            }
-
-                            override fun onHideCustomView() {
-                                activeCustomView?.let { customViewContainer?.removeView(it) }
-                                activeCustomView = null
-                                activeCallback?.onCustomViewHidden()
-                                activeCallback = null
-                                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                                onFullscreenChanged(false)
-                            }
-                        }
-
-                        webViewRef = this
-                        playerHandle.attach(this)
-                        tag = "$safeVideoId-$reloadTrigger"
-                        loadDataWithBaseURL(
-                            "https://musicflow.app",
-                            buildOfficialIframeHtml(safeVideoId),
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
                     }
-                },
-                update = { wv ->
-                    playerHandle.attach(wv)
-                    val tagKey = "$safeVideoId-$reloadTrigger"
-                    if (wv.tag != tagKey) {
-                        wv.tag = tagKey
-                        isLoading = true
+
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            if (view == null || customViewContainer == null) {
+                                callback?.onCustomViewHidden()
+                                return
+                            }
+                            activeCustomView?.let { customViewContainer.removeView(it) }
+                            activeCustomView = view
+                            activeCallback = callback
+                            customViewContainer.addView(
+                                view,
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            onFullscreenChanged(true)
+                        }
+
+                        override fun onHideCustomView() {
+                            activeCustomView?.let { customViewContainer?.removeView(it) }
+                            activeCustomView = null
+                            activeCallback?.onCustomViewHidden()
+                            activeCallback = null
+                            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            onFullscreenChanged(false)
+                        }
+                    }
+
+                    webViewRef = this
+                    playerHandle.attach(this)
+                    tag = "$safeVideoId-$reloadTrigger"
+                    loadDataWithBaseURL(
+                        "https://www.youtube.com",
+                        buildOfficialIframeHtml(safeVideoId),
+                        "text/html",
+                        "UTF-8",
+                        "https://www.youtube.com"
+                    )
+                }
+            },
+            update = { wv ->
+                playerHandle.attach(wv)
+                val tagKey = "$safeVideoId-$reloadTrigger"
+                if (wv.tag != tagKey) {
+                    wv.tag = tagKey
+                    isLoading = true
+                    playerErrorCode = null
+                    val loadedViaJs = if (reloadTrigger == 0) playerHandle.loadVideo(safeVideoId) else false
+                    if (!loadedViaJs) {
+                        playerHandle.markReady(false)
                         wv.loadDataWithBaseURL(
-                            "https://musicflow.app",
+                            "https://www.youtube.com",
                             buildOfficialIframeHtml(safeVideoId),
                             "text/html",
                             "UTF-8",
-                            null
+                            "https://www.youtube.com"
                         )
                     }
                 }
-            )
-        }
+            }
+        )
 
         if (isLoading && playerErrorCode == null) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -304,10 +344,13 @@ fun OfficialYouTubeEmbeddedPlayer(
 
         playerErrorCode?.let { code ->
             val reasonText = when (code) {
-                101, 150, 152 -> "The video owner has disabled embedded playback for this video."
-                100 -> "This video is unavailable or private on YouTube."
-                2 -> "Invalid video identifier."
-                else -> "Embedded YouTube playback could not start (error $code)."
+                101, 150, 152, 153 -> if (hasNext) {
+                    "This track restricts embedded playback. Skipping to the next track..."
+                } else {
+                    "This video restricts embedded playback on YouTube."
+                }
+                100 -> "This video is unavailable or private."
+                else -> "Playback could not start (error $code)."
             }
             Column(
                 modifier = Modifier
@@ -329,7 +372,7 @@ fun OfficialYouTubeEmbeddedPlayer(
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = {
                         playerErrorCode = null
@@ -339,10 +382,12 @@ fun OfficialYouTubeEmbeddedPlayer(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Retry")
                     }
-                    Button(onClick = { ShareHelper.openYouTubeExternally(context, safeVideoId) }) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open in YouTube")
+                    if (hasNext) {
+                        Button(onClick = onSkipToNext) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Next Track")
+                        }
                     }
                 }
             }
@@ -370,6 +415,16 @@ private fun buildOfficialIframeHtml(videoId: String): String {
                     height: 100%;
                 }
             </style>
+            <script>
+                // Keep page visibility active so background & screen-off playback continues smoothly
+                try {
+                    Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
+                    Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
+                    document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                    window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
+                    window.addEventListener('blur', function(e) { e.stopImmediatePropagation(); }, true);
+                } catch (err) {}
+            </script>
         </head>
         <body>
             <div id="player"></div>
@@ -388,7 +443,7 @@ private fun buildOfficialIframeHtml(videoId: String): String {
                             rel: 0,
                             playsinline: 1,
                             enablejsapi: 1,
-                            origin: 'https://musicflow.app'
+                            origin: 'https://www.youtube.com'
                         },
                         events: {
                             'onReady': function(event) {

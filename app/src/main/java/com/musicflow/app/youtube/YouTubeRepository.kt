@@ -67,12 +67,12 @@ class YouTubeRepository(
         isLive: Boolean = false,
         channelId: String? = null,
         pageToken: String? = null,
-        maxResults: Int = 15,
+        maxResults: Int = 18,
         forceRefresh: Boolean = false
     ): YouTubeResult<YouTubePage> {
-        val cacheKey = "search|q=$query|t=$types|l=$languageCode|live=$isLive|ch=$channelId|p=$pageToken|m=$maxResults"
+        val cacheKey = "v2_search|q=$query|t=$types|l=$languageCode|live=$isLive|ch=$channelId|p=$pageToken|m=$maxResults"
         return executeCached(cacheKey, forceRefresh) { apiKey, dataSaver ->
-            val effectiveMax = if (dataSaver) maxResults.coerceAtMost(10) else maxResults
+            val effectiveMax = if (dataSaver) maxResults.coerceAtMost(12) else maxResults
             val embeddable = if (types == "video") "true" else null
             val response = apiService.search(
                 query = query,
@@ -86,7 +86,7 @@ class YouTubeRepository(
                 videoEmbeddable = embeddable,
                 apiKey = apiKey
             )
-            val items = response.items.mapNotNull { dto ->
+            val rawItems = response.items.mapNotNull { dto ->
                 val snippet = dto.snippet ?: return@mapNotNull null
                 val resId = dto.id ?: return@mapNotNull null
                 val (itemId, itemType) = when {
@@ -106,8 +106,11 @@ class YouTubeRepository(
                     publishedAt = snippet.publishedAt.orEmpty().take(10),
                     isLive = snippet.liveBroadcastContent == "live"
                 )
-            }
-            YouTubePage(items = items.distinctBy { "${it.type}_${it.id}" }, nextPageToken = response.nextPageToken, fromCache = false)
+            }.distinctBy { "${it.type}_${it.id}" }
+
+            // Double-check embeddability for all returned video items (costs only 1 quota unit)
+            val filtered = filterEmbeddableItems(rawItems, apiKey)
+            YouTubePage(items = filtered, nextPageToken = response.nextPageToken, fromCache = false)
         }
     }
 
@@ -116,18 +119,20 @@ class YouTubeRepository(
         pageToken: String? = null,
         forceRefresh: Boolean = false
     ): YouTubeResult<YouTubePage> {
-        val cacheKey = "trending_music|r=$regionCode|p=$pageToken"
+        val cacheKey = "v2_trending_music|r=$regionCode|p=$pageToken"
         return executeCached(cacheKey, forceRefresh) { apiKey, dataSaver ->
             val response = apiService.getMostPopularVideos(
+                part = "snippet,status",
                 videoCategoryId = "10",
                 regionCode = regionCode,
-                maxResults = if (dataSaver) 10 else 15,
+                maxResults = if (dataSaver) 18 else 25,
                 pageToken = pageToken,
                 apiKey = apiKey
             )
             val items = response.items.mapNotNull { dto ->
                 val snippet = dto.snippet ?: return@mapNotNull null
                 if (dto.id.isBlank()) return@mapNotNull null
+                if (dto.status?.embeddable == false) return@mapNotNull null
                 YouTubeItem(
                     id = dto.id,
                     type = YouTubeItemType.VIDEO,
@@ -139,8 +144,8 @@ class YouTubeRepository(
                     publishedAt = snippet.publishedAt.orEmpty().take(10),
                     isLive = snippet.liveBroadcastContent == "live"
                 )
-            }
-            YouTubePage(items = items.distinctBy { "${it.type}_${it.id}" }, nextPageToken = response.nextPageToken, fromCache = false)
+            }.distinctBy { "${it.type}_${it.id}" }
+            YouTubePage(items = items, nextPageToken = response.nextPageToken, fromCache = false)
         }
     }
 
@@ -149,15 +154,15 @@ class YouTubeRepository(
         pageToken: String? = null,
         forceRefresh: Boolean = false
     ): YouTubeResult<YouTubePage> {
-        val cacheKey = "playlist|id=$playlistId|p=$pageToken"
+        val cacheKey = "v2_playlist|id=$playlistId|p=$pageToken"
         return executeCached(cacheKey, forceRefresh) { apiKey, dataSaver ->
             val response = apiService.getPlaylistItems(
                 playlistId = playlistId,
-                maxResults = if (dataSaver) 12 else 20,
+                maxResults = if (dataSaver) 15 else 25,
                 pageToken = pageToken,
                 apiKey = apiKey
             )
-            val items = response.items.mapNotNull { dto ->
+            val rawItems = response.items.mapNotNull { dto ->
                 val snippet = dto.snippet ?: return@mapNotNull null
                 val videoId = snippet.resourceId?.videoId ?: return@mapNotNull null
                 YouTubeItem(
@@ -170,8 +175,10 @@ class YouTubeRepository(
                     thumbnailUrl = snippet.thumbnails?.bestUrl(dataSaver).orEmpty(),
                     publishedAt = snippet.publishedAt.orEmpty().take(10)
                 )
-            }
-            YouTubePage(items = items.distinctBy { "${it.type}_${it.id}" }, nextPageToken = response.nextPageToken, fromCache = false)
+            }.distinctBy { "${it.type}_${it.id}" }
+
+            val filtered = filterEmbeddableItems(rawItems, apiKey)
+            YouTubePage(items = filtered, nextPageToken = response.nextPageToken, fromCache = false)
         }
     }
 
@@ -213,6 +220,22 @@ class YouTubeRepository(
     suspend fun clearCache() = withContext(Dispatchers.IO) {
         memoryCache.clear()
         cacheDao.clearAll()
+    }
+
+    private suspend fun filterEmbeddableItems(items: List<YouTubeItem>, apiKey: String): List<YouTubeItem> {
+        val videoIds = items.filter { it.type == YouTubeItemType.VIDEO }.map { it.id }.distinct()
+        if (videoIds.isEmpty()) return items
+        return runCatching {
+            val statusResp = apiService.getVideoStatuses(
+                videoIds = videoIds.take(50).joinToString(","),
+                apiKey = apiKey
+            )
+            val blockedIds = statusResp.items
+                .filter { it.status?.embeddable == false }
+                .map { it.id }
+                .toSet()
+            if (blockedIds.isEmpty()) items else items.filter { it.type != YouTubeItemType.VIDEO || it.id !in blockedIds }
+        }.getOrDefault(items)
     }
 
     private suspend fun executeCached(

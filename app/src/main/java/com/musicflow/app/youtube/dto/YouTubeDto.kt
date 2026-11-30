@@ -24,9 +24,15 @@ data class YouTubeVideosResponse(
     @SerializedName("items") val items: List<YouTubeVideoItemDto> = emptyList()
 )
 
+data class YouTubeVideoStatusDto(
+    @SerializedName("embeddable") val embeddable: Boolean? = null,
+    @SerializedName("privacyStatus") val privacyStatus: String? = null
+)
+
 data class YouTubeVideoItemDto(
     @SerializedName("id") val id: String = "",
-    @SerializedName("snippet") val snippet: YouTubeSnippetDto? = null
+    @SerializedName("snippet") val snippet: YouTubeSnippetDto? = null,
+    @SerializedName("status") val status: YouTubeVideoStatusDto? = null
 )
 
 data class YouTubePlaylistItemsResponse(

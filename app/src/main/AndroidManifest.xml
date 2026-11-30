@@ -55,6 +55,11 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".player.YouTubeBackgroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <receiver
             android:name=".player.MusicWidgetProvider"
             android:exported="false"
