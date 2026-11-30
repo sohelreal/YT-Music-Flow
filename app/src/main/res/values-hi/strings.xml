@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MusicFlow</string>
+    <string name="widget_name">MusicFlow प्लेयर</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_music">म्यूज़िक</string>
+    <string name="nav_videos">वीडियो</string>
+    <string name="nav_library">लाइब्रेरी</string>
+    <string name="nav_settings">सेटिंग्स</string>
+    <string name="search_hint">गाने, कलाकार, वीडियो, चैनल खोजें...</string>
+    <string name="no_track_playing">कुछ नहीं चल रहा</string>
+    <string name="tap_to_open">MusicFlow खोलने के लिए टैप करें</string>
+</resources>

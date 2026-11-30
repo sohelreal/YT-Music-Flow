@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MusicFlow</string>
+    <string name="widget_name">MusicFlow প্লেয়ার</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_music">মিউজিক</string>
+    <string name="nav_videos">ভিডিও</string>
+    <string name="nav_library">লাইব্রেরি</string>
+    <string name="nav_settings">সেটিংস</string>
+    <string name="search_hint">গান, শিল্পী, ভিডিও, চ্যানেল খুঁজুন...</string>
+    <string name="no_track_playing">কিছু চলছে না</string>
+    <string name="tap_to_open">MusicFlow খুলতে ট্যাপ করুন</string>
+</resources>
