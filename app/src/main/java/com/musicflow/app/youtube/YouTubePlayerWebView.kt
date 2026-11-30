@@ -50,11 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 
-/**
- * Custom WebView that keeps reporting VISIBLE window visibility while background
- * playback is enabled so audio continues playing when the phone screen locks or
- * when the player is minimized inside the app.
- */
 class BackgroundWebView(context: Context) : WebView(context) {
     @Volatile
     var keepAliveInBackground: Boolean = true
@@ -147,6 +142,9 @@ class YouTubePlayerBridge(
     fun onPlayerError(errorCode: Int) = onErrorCallback(errorCode)
 }
 
+private const val EMBED_BASE_URL = "https://musicflow.app/"
+private const val EMBED_ORIGIN = "https://musicflow.app"
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun OfficialYouTubeEmbeddedPlayer(
@@ -172,11 +170,11 @@ fun OfficialYouTubeEmbeddedPlayer(
         videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
     }
 
-    // Auto-skip to next playable track if owner disabled embedding on this video
+    // Auto-skip to next playable track only when owner truly disabled embedding (100/101/150)
     LaunchedEffect(playerErrorCode, hasNext, safeVideoId) {
         val code = playerErrorCode
-        if (code != null && hasNext && (code == 100 || code == 101 || code == 150 || code == 152 || code == 153)) {
-            delay(1800L)
+        if (code != null && hasNext && (code == 100 || code == 101 || code == 150)) {
+            delay(2000L)
             onSkipToNext()
         }
     }
@@ -223,7 +221,6 @@ fun OfficialYouTubeEmbeddedPlayer(
                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         useWideViewPort = true
                         loadWithOverviewMode = true
-                        userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
                     }
 
                     addJavascriptInterface(
@@ -238,9 +235,11 @@ fun OfficialYouTubeEmbeddedPlayer(
                             onStateCallback = { state ->
                                 post {
                                     onPlayerStateChanged(state)
+                                    if (state != 3) {
+                                        isLoading = false
+                                    }
                                     when (state) {
                                         1 -> {
-                                            isLoading = false
                                             playerErrorCode = null
                                             onPlaybackStarted()
                                         }
@@ -269,7 +268,8 @@ fun OfficialYouTubeEmbeddedPlayer(
                             val isAllowed = url.contains("youtube.com/embed") ||
                                 url.contains("youtube-nocookie.com/embed") ||
                                 url.contains("youtube.com/iframe_api") ||
-                                url.contains("googlevideo.com")
+                                url.contains("googlevideo.com") ||
+                                url.startsWith(EMBED_ORIGIN)
                             return !isAllowed
                         }
                     }
@@ -308,11 +308,11 @@ fun OfficialYouTubeEmbeddedPlayer(
                     playerHandle.attach(this)
                     tag = "$safeVideoId-$reloadTrigger"
                     loadDataWithBaseURL(
-                        "https://www.youtube.com",
+                        EMBED_BASE_URL,
                         buildOfficialIframeHtml(safeVideoId),
                         "text/html",
                         "UTF-8",
-                        "https://www.youtube.com"
+                        null
                     )
                 }
             },
@@ -327,11 +327,11 @@ fun OfficialYouTubeEmbeddedPlayer(
                     if (!loadedViaJs) {
                         playerHandle.markReady(false)
                         wv.loadDataWithBaseURL(
-                            "https://www.youtube.com",
+                            EMBED_BASE_URL,
                             buildOfficialIframeHtml(safeVideoId),
                             "text/html",
                             "UTF-8",
-                            "https://www.youtube.com"
+                            null
                         )
                     }
                 }
@@ -344,13 +344,13 @@ fun OfficialYouTubeEmbeddedPlayer(
 
         playerErrorCode?.let { code ->
             val reasonText = when (code) {
-                101, 150, 152, 153 -> if (hasNext) {
+                101, 150 -> if (hasNext) {
                     "This track restricts embedded playback. Skipping to the next track..."
                 } else {
-                    "This video restricts embedded playback on YouTube."
+                    "This track restricts embedded playback on YouTube."
                 }
                 100 -> "This video is unavailable or private."
-                else -> "Playback could not start (error $code)."
+                else -> "Playback error ($code). Tap Retry or Next Track."
             }
             Column(
                 modifier = Modifier
@@ -396,10 +396,16 @@ fun OfficialYouTubeEmbeddedPlayer(
 }
 
 private fun buildOfficialIframeHtml(videoId: String): String {
+    val encodedOrigin = "https%3A%2F%2Fmusicflow.app"
+    val embedSrc = "https://www.youtube.com/embed/$videoId" +
+        "?enablejsapi=1&autoplay=1&controls=1&fs=1&rel=0&playsinline=1&origin=$encodedOrigin"
+
     return """
         <!DOCTYPE html>
         <html>
         <head>
+            <meta charset="utf-8" />
+            <meta name="referrer" content="strict-origin-when-cross-origin" />
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
             <style>
                 html, body {
@@ -413,10 +419,10 @@ private fun buildOfficialIframeHtml(videoId: String): String {
                 #player {
                     width: 100%;
                     height: 100%;
+                    border: 0;
                 }
             </style>
             <script>
-                // Keep page visibility active so background & screen-off playback continues smoothly
                 try {
                     Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -427,24 +433,18 @@ private fun buildOfficialIframeHtml(videoId: String): String {
             </script>
         </head>
         <body>
-            <div id="player"></div>
+            <iframe
+                id="player"
+                src="$embedSrc"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                allowfullscreen>
+            </iframe>
             <script src="https://www.youtube.com/iframe_api"></script>
             <script>
                 var player;
                 function onYouTubeIframeAPIReady() {
                     player = new YT.Player('player', {
-                        width: '100%',
-                        height: '100%',
-                        videoId: '$videoId',
-                        playerVars: {
-                            autoplay: 1,
-                            controls: 1,
-                            fs: 1,
-                            rel: 0,
-                            playsinline: 1,
-                            enablejsapi: 1,
-                            origin: 'https://www.youtube.com'
-                        },
                         events: {
                             'onReady': function(event) {
                                 if (window.AndroidBridge) { window.AndroidBridge.onPlayerReady(); }
