@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import com.musicflow.app.AppContainer
 import com.musicflow.app.BuildConfig
 import com.musicflow.app.domain.AppThemeMode
@@ -48,6 +49,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    @OptIn(ExperimentalCoilApi::class)
     fun clearAllCaches() {
         viewModelScope.launch {
             container.youTubeRepository.clearCache()

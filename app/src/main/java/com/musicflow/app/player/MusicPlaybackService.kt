@@ -271,8 +271,8 @@ class MusicPlaybackService : MediaLibraryService() {
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
-            mediaItems: MutableList<MediaItem>
-        ): ListenableFuture<MutableList<MediaItem>> {
+            mediaItems: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> {
             val app = application as? MusicFlowApplication
             val localById = app?.container?.musicRepository?.tracks?.value
                 ?.associateBy { it.id.toString() }
@@ -283,7 +283,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 } else {
                     localById[item.mediaId]?.toMediaItem() ?: item
                 }
-            }.toMutableList()
+            }
             return Futures.immediateFuture(resolved)
         }
     }
