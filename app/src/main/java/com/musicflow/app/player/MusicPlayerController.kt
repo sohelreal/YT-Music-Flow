@@ -37,6 +37,7 @@ class MusicPlayerController(
     private var mediaController: MediaController? = null
     private var sleepTimerJob: Job? = null
     private var hasRestoredLastTrack = false
+    private var pendingQueue: Pair<List<AudioTrack>, Int>? = null
 
     val equalizerManager = EqualizerManager()
 
@@ -62,6 +63,10 @@ class MusicPlayerController(
                     scope.launch {
                         val savedSpeed = preferences.preferencesFlow.first().playbackSpeed
                         controller.playbackParameters = PlaybackParameters(savedSpeed)
+                        pendingQueue?.let { (tracks, idx) ->
+                            pendingQueue = null
+                            playQueue(tracks, idx)
+                        }
                         syncStateFromController()
                     }
                 }
@@ -107,12 +112,34 @@ class MusicPlayerController(
     fun playQueue(tracks: List<AudioTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
-        val controller = mediaController ?: return
+        val controller = mediaController
+        if (controller == null) {
+            pendingQueue = tracks to safeIndex
+            connect()
+            return
+        }
         val items = tracks.map { it.toMediaItem() }
         controller.setMediaItems(items, safeIndex, 0L)
         controller.prepare()
         controller.play()
         syncStateFromController()
+    }
+
+    fun stop() {
+        val controller = mediaController ?: return
+        controller.stop()
+        controller.clearMediaItems()
+        cancelSleepTimer()
+        _playbackState.update {
+            it.copy(
+                currentTrack = null,
+                queue = emptyList(),
+                currentIndex = -1,
+                isPlaying = false,
+                positionMs = 0L,
+                durationMs = 0L
+            )
+        }
     }
 
     fun restoreLastTrackIfIdle(tracks: List<AudioTrack>) {

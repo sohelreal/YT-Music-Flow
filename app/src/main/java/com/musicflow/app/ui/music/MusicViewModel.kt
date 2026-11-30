@@ -11,12 +11,24 @@ import com.musicflow.app.domain.AudioFolder
 import com.musicflow.app.domain.AudioTrack
 import com.musicflow.app.domain.Playlist
 import com.musicflow.app.domain.SortOrder
+import com.musicflow.app.domain.YouTubeErrorType
+import com.musicflow.app.domain.YouTubeItem
+import com.musicflow.app.domain.YouTubeResult
+import com.musicflow.app.utilities.DiscoveryCatalog
+import com.musicflow.app.utilities.WorldMusicRegion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+enum class MusicSourceMode(val label: String) {
+    WORLD_HITS("World Latest Hits"),
+    LOCAL_DEVICE("On This Phone")
+}
 
 enum class MusicTab(val label: String) {
     SONGS("Songs"),
@@ -26,6 +38,16 @@ enum class MusicTab(val label: String) {
     RECENTLY_ADDED("Recent"),
     FAVORITES("Favorites")
 }
+
+data class WorldMusicState(
+    val selectedRegion: WorldMusicRegion = DiscoveryCatalog.worldMusicRegions.first(),
+    val tracks: List<YouTubeItem> = emptyList(),
+    val nextPageToken: String? = null,
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val errorMessage: String? = null,
+    val errorType: YouTubeErrorType? = null
+)
 
 data class MusicUiState(
     val tracks: List<AudioTrack> = emptyList(),
@@ -43,6 +65,12 @@ data class MusicUiState(
 )
 
 class MusicViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val _sourceMode = MutableStateFlow(MusicSourceMode.WORLD_HITS)
+    val sourceMode: StateFlow<MusicSourceMode> = _sourceMode.asStateFlow()
+
+    private val _worldMusicState = MutableStateFlow(WorldMusicState())
+    val worldMusicState: StateFlow<WorldMusicState> = _worldMusicState.asStateFlow()
 
     private val sortOrder = MutableStateFlow(SortOrder.DATE_ADDED)
     private val searchQuery = MutableStateFlow("")
@@ -98,6 +126,101 @@ class MusicViewModel(private val container: AppContainer) : ViewModel() {
             selectedTab = tab
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MusicUiState())
+
+    init {
+        loadWorldMusic(_worldMusicState.value.selectedRegion, forceRefresh = false)
+    }
+
+    fun setSourceMode(mode: MusicSourceMode) {
+        _sourceMode.value = mode
+        if (mode == MusicSourceMode.WORLD_HITS && _worldMusicState.value.tracks.isEmpty() && !_worldMusicState.value.isLoading) {
+            loadWorldMusic(_worldMusicState.value.selectedRegion, forceRefresh = false)
+        }
+    }
+
+    fun selectWorldRegion(region: WorldMusicRegion) {
+        _worldMusicState.update { it.copy(selectedRegion = region) }
+        loadWorldMusic(region, forceRefresh = false)
+    }
+
+    fun refreshWorldMusic() {
+        loadWorldMusic(_worldMusicState.value.selectedRegion, forceRefresh = true)
+    }
+
+    fun loadMoreWorldMusic() {
+        val current = _worldMusicState.value
+        val token = current.nextPageToken ?: return
+        if (current.isLoading || current.isLoadingMore) return
+        _worldMusicState.update { it.copy(isLoadingMore = true) }
+
+        viewModelScope.launch {
+            val region = current.selectedRegion
+            when (val res = container.youTubeRepository.getWorldPopularMusic(
+                regionCode = region.regionCode,
+                languageCode = region.languageCode,
+                fallbackQuery = region.fallbackQuery,
+                pageToken = token
+            )) {
+                is YouTubeResult.Success -> {
+                    _worldMusicState.update { st ->
+                        st.copy(
+                            tracks = (st.tracks + res.data.items).distinctBy { it.id },
+                            nextPageToken = res.data.nextPageToken,
+                            isLoadingMore = false,
+                            errorMessage = null,
+                            errorType = null
+                        )
+                    }
+                }
+                is YouTubeResult.Error -> {
+                    _worldMusicState.update {
+                        it.copy(isLoadingMore = false, errorMessage = res.message, errorType = res.type)
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveOnlineTrackWatchLater(item: YouTubeItem) {
+        viewModelScope.launch { container.libraryRepository.toggleWatchLater(item, currentlyInList = false) }
+    }
+
+    private fun loadWorldMusic(region: WorldMusicRegion, forceRefresh: Boolean) {
+        _worldMusicState.update {
+            it.copy(isLoading = true, errorMessage = null, errorType = null, nextPageToken = null)
+        }
+        viewModelScope.launch {
+            when (val res = container.youTubeRepository.getWorldPopularMusic(
+                regionCode = region.regionCode,
+                languageCode = region.languageCode,
+                fallbackQuery = region.fallbackQuery,
+                forceRefresh = forceRefresh
+            )) {
+                is YouTubeResult.Success -> {
+                    _worldMusicState.update {
+                        it.copy(
+                            tracks = res.data.items.distinctBy { item -> item.id },
+                            nextPageToken = res.data.nextPageToken,
+                            isLoading = false,
+                            isLoadingMore = false,
+                            errorMessage = null,
+                            errorType = null
+                        )
+                    }
+                }
+                is YouTubeResult.Error -> {
+                    _worldMusicState.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            errorMessage = res.message,
+                            errorType = res.type
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     fun scanDeviceMusic() {
         viewModelScope.launch {

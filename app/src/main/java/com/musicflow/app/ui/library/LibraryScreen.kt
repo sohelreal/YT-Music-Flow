@@ -70,7 +70,7 @@ private enum class LibraryTab(val label: String) {
 fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenFullPlayer: () -> Unit,
-    onOpenYouTubeItem: (YouTubeItem) -> Unit
+    onOpenYouTubeItem: (YouTubeItem, List<YouTubeItem>, Int) -> Unit
 ) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
@@ -232,9 +232,9 @@ fun LibraryScreen(
                     EmptyStateView(Icons.Rounded.WatchLater, "Watch Later is Empty", "Bookmark YouTube video references to watch later.")
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(watchLater, key = { it.id }) { item ->
+                        itemsIndexed(watchLater, key = { idx, it -> "wl_${idx}_${it.id}" }) { idx, item ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item) }, modifier = Modifier.weight(1f))
+                                YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item, watchLater, idx) }, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { viewModel.removeFromWatchLater(item) }) { Icon(Icons.Rounded.Delete, contentDescription = "Remove") }
                             }
                         }
@@ -246,9 +246,9 @@ fun LibraryScreen(
                     EmptyStateView(Icons.Rounded.Bookmark, "No Saved Videos", "Save YouTube video references while watching to keep them organized here.")
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(savedVideos, key = { it.id }) { item ->
+                        itemsIndexed(savedVideos, key = { idx, it -> "sv_${idx}_${it.id}" }) { idx, item ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item) }, modifier = Modifier.weight(1f))
+                                YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item, savedVideos, idx) }, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { viewModel.removeSavedVideo(item) }) { Icon(Icons.Rounded.Delete, contentDescription = "Remove") }
                             }
                         }
@@ -260,8 +260,8 @@ fun LibraryScreen(
                     EmptyStateView(Icons.Rounded.History, "No Viewing History", "YouTube videos you watch are saved locally by video ID & metadata only.")
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(watchHistory, key = { it.id }) { item ->
-                            YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item) })
+                        itemsIndexed(watchHistory, key = { idx, it -> "wh_${idx}_${it.id}" }) { idx, item ->
+                            YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item, watchHistory, idx) })
                         }
                     }
                 }
@@ -271,9 +271,9 @@ fun LibraryScreen(
                     EmptyStateView(Icons.Rounded.Subscriptions, "No Favorite Channels", "Follow channels from the video player to access them quickly.")
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(favoriteChannels, key = { it.id }) { channel ->
+                        itemsIndexed(favoriteChannels, key = { idx, it -> "fc_${idx}_${it.id}" }) { idx, channel ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                YouTubeListRow(item = channel, onClick = { onOpenYouTubeItem(channel) }, modifier = Modifier.weight(1f))
+                                YouTubeListRow(item = channel, onClick = { onOpenYouTubeItem(channel, favoriteChannels, idx) }, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { viewModel.removeFavoriteChannel(channel) }) { Icon(Icons.Rounded.Delete, contentDescription = "Remove channel") }
                             }
                         }

@@ -51,6 +51,42 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.musicflow.app.utilities.ShareHelper
 
+class YouTubePlayerHandle {
+    @Volatile
+    private var webView: WebView? = null
+
+    internal fun attach(view: WebView?) {
+        webView = view
+    }
+
+    fun play() {
+        webView?.post {
+            webView?.evaluateJavascript(
+                "if (window.player && window.player.playVideo) { window.player.playVideo(); }",
+                null
+            )
+        }
+    }
+
+    fun pause() {
+        webView?.post {
+            webView?.evaluateJavascript(
+                "if (window.player && window.player.pauseVideo) { window.player.pauseVideo(); }",
+                null
+            )
+        }
+    }
+
+    fun stop() {
+        webView?.post {
+            webView?.evaluateJavascript(
+                "if (window.player && window.player.stopVideo) { window.player.stopVideo(); }",
+                null
+            )
+        }
+    }
+}
+
 class YouTubePlayerBridge(
     private val onReadyCallback: () -> Unit,
     private val onStateCallback: (Int) -> Unit,
@@ -71,7 +107,10 @@ class YouTubePlayerBridge(
 fun OfficialYouTubeEmbeddedPlayer(
     videoId: String,
     isInPipMode: Boolean,
+    playerHandle: YouTubePlayerHandle,
     onPlaybackStarted: () -> Unit,
+    onPlayerStateChanged: (Int) -> Unit,
+    onVideoEnded: () -> Unit,
     onFullscreenChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -92,11 +131,9 @@ fun OfficialYouTubeEmbeddedPlayer(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
-                    if (!isInPipMode) {
-                        webViewRef?.evaluateJavascript(
-                            "if (window.player && window.player.pauseVideo) { window.player.pauseVideo(); }",
-                            null
-                        )
+                    val enteringOrInPip = isInPipMode || (activity?.isInPictureInPictureMode == true)
+                    if (!enteringOrInPip) {
+                        playerHandle.pause()
                         webViewRef?.onPause()
                     }
                 }
@@ -114,6 +151,7 @@ fun OfficialYouTubeEmbeddedPlayer(
 
     DisposableEffect(Unit) {
         onDispose {
+            playerHandle.attach(null)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             webViewRef?.apply {
                 loadUrl("about:blank")
@@ -159,10 +197,16 @@ fun OfficialYouTubeEmbeddedPlayer(
                                     post { isLoading = false }
                                 },
                                 onStateCallback = { state ->
-                                    if (state == 1) {
-                                        post {
-                                            isLoading = false
-                                            onPlaybackStarted()
+                                    post {
+                                        onPlayerStateChanged(state)
+                                        when (state) {
+                                            1 -> {
+                                                isLoading = false
+                                                onPlaybackStarted()
+                                            }
+                                            0 -> {
+                                                onVideoEnded()
+                                            }
                                         }
                                     }
                                 },
@@ -225,6 +269,7 @@ fun OfficialYouTubeEmbeddedPlayer(
                         }
 
                         webViewRef = this
+                        playerHandle.attach(this)
                         tag = "$safeVideoId-$reloadTrigger"
                         loadDataWithBaseURL(
                             "https://musicflow.app",
@@ -236,6 +281,7 @@ fun OfficialYouTubeEmbeddedPlayer(
                     }
                 },
                 update = { wv ->
+                    playerHandle.attach(wv)
                     val tagKey = "$safeVideoId-$reloadTrigger"
                     if (wv.tag != tagKey) {
                         wv.tag = tagKey

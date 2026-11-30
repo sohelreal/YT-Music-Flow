@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
@@ -43,7 +44,7 @@ import com.musicflow.app.utilities.DiscoveryCatalog
 @Composable
 fun VideosScreen(
     viewModel: VideosViewModel,
-    onOpenVideo: (YouTubeItem) -> Unit,
+    onOpenVideo: (YouTubeItem, List<YouTubeItem>, Int) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -116,13 +117,17 @@ fun VideosScreen(
                 )
             }
             else -> {
+                val videoQueue = uiState.items.filter { it.type == YouTubeItemType.VIDEO }
                 LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                    items(uiState.items, key = { "${it.type}_${it.id}" }) { item ->
+                    itemsIndexed(uiState.items, key = { idx, it -> "vid_${idx}_${it.type}_${it.id}" }) { _, item ->
                         YouTubeListRow(
                             item = item,
                             onClick = {
                                 when (item.type) {
-                                    YouTubeItemType.VIDEO -> onOpenVideo(item)
+                                    YouTubeItemType.VIDEO -> {
+                                        val vIdx = videoQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+                                        onOpenVideo(item, videoQueue, vIdx)
+                                    }
                                     YouTubeItemType.CHANNEL -> viewModel.browseChannel(item.id, item.title)
                                     YouTubeItemType.PLAYLIST -> viewModel.browsePlaylist(item.id, item.title)
                                 }

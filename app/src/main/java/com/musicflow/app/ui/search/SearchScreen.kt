@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicflow.app.domain.SearchFilter
 import com.musicflow.app.domain.YouTubeItem
+import com.musicflow.app.domain.YouTubeItemType
 import com.musicflow.app.ui.components.EmptyStateView
 import com.musicflow.app.ui.components.ErrorRetryView
 import com.musicflow.app.ui.components.SectionHeader
@@ -54,7 +55,7 @@ fun SearchScreen(
     viewModel: SearchViewModel,
     onBack: () -> Unit,
     onOpenFullPlayer: () -> Unit,
-    onOpenYouTubeItem: (YouTubeItem) -> Unit,
+    onOpenYouTubeItem: (YouTubeItem, List<YouTubeItem>, Int) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -84,16 +85,21 @@ fun SearchScreen(
         }
 
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(SearchFilter.entries) { filter ->
+            items(SearchFilter.entries, key = { "filter_${it.name}" }) { filter ->
                 FilterChip(selected = uiState.filter == filter, onClick = { viewModel.selectFilter(filter) }, label = { Text(filter.label) })
             }
         }
 
         if (!uiState.hasSearched) {
+            val historySet = history.map { it.lowercase() }.toSet()
+            val filteredSuggestions = uiState.suggestions.filter { it.lowercase() !in historySet }
+
             LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
                 if (history.isNotEmpty()) {
-                    item { SectionHeader(title = "Recent Searches", actionLabel = "Clear All", onActionClick = viewModel::clearHistory) }
-                    items(history, key = { it }) { item ->
+                    item(key = "hdr_history") {
+                        SectionHeader(title = "Recent Searches", actionLabel = "Clear All", onActionClick = viewModel::clearHistory)
+                    }
+                    itemsIndexed(history, key = { idx, item -> "hist_${idx}_${item}" }) { _, item ->
                         Row(modifier = Modifier.fillMaxWidth().clickable { viewModel.executeSearch(item) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.width(12.dp))
@@ -102,22 +108,25 @@ fun SearchScreen(
                         }
                     }
                 }
-                item { SectionHeader(title = "Suggestions") }
-                items(uiState.suggestions, key = { it }) { suggestion ->
-                    Row(modifier = Modifier.fillMaxWidth().clickable { viewModel.executeSearch(suggestion) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(suggestion, style = MaterialTheme.typography.bodyLarge)
+                if (filteredSuggestions.isNotEmpty()) {
+                    item(key = "hdr_suggestions") { SectionHeader(title = "Suggestions") }
+                    itemsIndexed(filteredSuggestions, key = { idx, suggestion -> "sugg_${idx}_${suggestion}" }) { _, suggestion ->
+                        Row(modifier = Modifier.fillMaxWidth().clickable { viewModel.executeSearch(suggestion) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(suggestion, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
             }
         } else {
             val showLocal = uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.MUSIC || uiState.filter == SearchFilter.PLAYLISTS
+            val videoOnlyResults = uiState.youtubeItems.filter { it.type == YouTubeItemType.VIDEO }
 
             LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
                 if (showLocal && uiState.localTracks.isNotEmpty()) {
-                    item { SectionHeader(title = "Local Songs (${uiState.localTracks.size})") }
-                    itemsIndexed(uiState.localTracks.take(10), key = { _, t -> "local_${t.id}" }) { idx, track ->
+                    item(key = "hdr_local_songs") { SectionHeader(title = "Local Songs (${uiState.localTracks.size})") }
+                    itemsIndexed(uiState.localTracks.take(10), key = { idx, t -> "local_${idx}_${t.id}" }) { idx, track ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { viewModel.playLocalTrack(uiState.localTracks, idx); onOpenFullPlayer() }.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -133,8 +142,8 @@ fun SearchScreen(
                 }
 
                 if (showLocal && uiState.localArtists.isNotEmpty()) {
-                    item { SectionHeader(title = "Local Artists") }
-                    items(uiState.localArtists.take(5), key = { "artist_${it.name}" }) { artist ->
+                    item(key = "hdr_local_artists") { SectionHeader(title = "Local Artists") }
+                    itemsIndexed(uiState.localArtists.take(5), key = { idx, it -> "artist_${idx}_${it.name}" }) { _, artist ->
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(12.dp))
@@ -144,8 +153,8 @@ fun SearchScreen(
                 }
 
                 if (showLocal && uiState.localAlbums.isNotEmpty()) {
-                    item { SectionHeader(title = "Local Albums") }
-                    items(uiState.localAlbums.take(5), key = { "album_${it.id}_${it.name}" }) { album ->
+                    item(key = "hdr_local_albums") { SectionHeader(title = "Local Albums") }
+                    itemsIndexed(uiState.localAlbums.take(5), key = { idx, it -> "album_${idx}_${it.id}_${it.name}" }) { _, album ->
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Album, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(12.dp))
@@ -155,22 +164,22 @@ fun SearchScreen(
                 }
 
                 if (showLocal && uiState.localPlaylists.isNotEmpty()) {
-                    item { SectionHeader(title = "Local Playlists") }
-                    items(uiState.localPlaylists, key = { "pl_${it.id}" }) { pl ->
+                    item(key = "hdr_local_playlists") { SectionHeader(title = "Local Playlists") }
+                    itemsIndexed(uiState.localPlaylists, key = { idx, it -> "pl_${idx}_${it.id}" }) { _, pl ->
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text("${pl.name} (${pl.trackCount} songs)", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
 
-                item { SectionHeader(title = "YouTube Results") }
+                item(key = "hdr_youtube") { SectionHeader(title = "YouTube Results") }
 
                 when {
                     uiState.isLoadingYouTube -> {
-                        item { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                        item(key = "yt_loading") { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
                     }
                     uiState.youtubeError != null -> {
-                        item {
+                        item(key = "yt_error") {
                             ErrorRetryView(
                                 message = uiState.youtubeError.orEmpty(),
                                 errorType = uiState.youtubeErrorType,
@@ -180,11 +189,18 @@ fun SearchScreen(
                         }
                     }
                     uiState.youtubeItems.isEmpty() -> {
-                        item { EmptyStateView(Icons.Rounded.Search, "No YouTube Matches", "Try a different keyword or filter.", "Retry", { viewModel.executeSearch() }) }
+                        item(key = "yt_empty") { EmptyStateView(Icons.Rounded.Search, "No YouTube Matches", "Try a different keyword or filter.", "Retry", { viewModel.executeSearch() }) }
                     }
                     else -> {
-                        items(uiState.youtubeItems, key = { "yt_${it.type}_${it.id}" }) { item ->
-                            YouTubeListRow(item = item, onClick = { onOpenYouTubeItem(item) }, onWatchLaterClick = { viewModel.saveWatchLater(item) })
+                        itemsIndexed(uiState.youtubeItems, key = { idx, it -> "yt_${idx}_${it.type}_${it.id}" }) { _, item ->
+                            YouTubeListRow(
+                                item = item,
+                                onClick = {
+                                    val videoIdx = videoOnlyResults.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+                                    onOpenYouTubeItem(item, videoOnlyResults, videoIdx)
+                                },
+                                onWatchLaterClick = { viewModel.saveWatchLater(item) }
+                            )
                         }
                     }
                 }

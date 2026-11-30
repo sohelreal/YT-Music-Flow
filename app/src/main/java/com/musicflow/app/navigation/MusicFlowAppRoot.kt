@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,7 +74,8 @@ object ExtraRoutes {
 @Composable
 fun MusicFlowAppRoot(
     container: AppContainer,
-    isInPipMode: Boolean
+    isInPipMode: Boolean,
+    onPipEligibilityChanged: (Boolean) -> Unit
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -89,7 +91,8 @@ fun MusicFlowAppRoot(
     val favoriteIds by container.libraryRepository.favoriteIds.collectAsStateWithLifecycle(initialValue = emptySet())
     val playlists by container.libraryRepository.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    var activeYouTubeVideo by remember { mutableStateOf<YouTubeItem?>(null) }
+    var activeYouTubeQueue by remember { mutableStateOf<List<YouTubeItem>>(emptyList()) }
+    var activeYouTubeIndex by remember { mutableIntStateOf(0) }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -104,11 +107,30 @@ fun MusicFlowAppRoot(
         }
     }
 
-    fun openYouTubeItem(item: YouTubeItem) {
+    fun openSearchScreen() {
+        navController.navigate(ExtraRoutes.SEARCH) {
+            launchSingleTop = true
+        }
+    }
+
+    fun openYouTubeQueue(queue: List<YouTubeItem>, startIndex: Int) {
+        val videosOnly = queue.filter { it.type == YouTubeItemType.VIDEO }
+        if (videosOnly.isEmpty()) return
+        val safeIdx = startIndex.coerceIn(0, videosOnly.lastIndex)
+        activeYouTubeQueue = videosOnly
+        activeYouTubeIndex = safeIdx
+        navController.navigate(ExtraRoutes.VIDEO_PLAYER) {
+            launchSingleTop = true
+        }
+    }
+
+    fun openYouTubeItem(item: YouTubeItem, queue: List<YouTubeItem>, startIndex: Int) {
         when (item.type) {
             YouTubeItemType.VIDEO -> {
-                activeYouTubeVideo = item
-                navController.navigate(ExtraRoutes.VIDEO_PLAYER)
+                val videosOnly = queue.filter { it.type == YouTubeItemType.VIDEO }.ifEmpty { listOf(item) }
+                val resolvedIdx = videosOnly.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }
+                    ?: startIndex.coerceIn(0, videosOnly.lastIndex)
+                openYouTubeQueue(videosOnly, resolvedIdx)
             }
             YouTubeItemType.CHANNEL -> {
                 videosViewModel.browseChannel(item.id, item.title)
@@ -128,8 +150,9 @@ fun MusicFlowAppRoot(
                     if (playbackState.currentTrack != null) {
                         MiniPlayerBar(
                             playbackState = playbackState,
-                            onBarClick = { navController.navigate(ExtraRoutes.FULL_PLAYER) },
+                            onBarClick = { navController.navigate(ExtraRoutes.FULL_PLAYER) { launchSingleTop = true } },
                             onTogglePlayPause = { container.playerController.togglePlayPause() },
+                            onStop = { container.playerController.stop() },
                             onNext = { container.playerController.skipNext() }
                         )
                     }
@@ -152,7 +175,7 @@ fun MusicFlowAppRoot(
                 composable(BottomNavDestination.HOME.route) {
                     HomeScreen(
                         viewModel = homeViewModel,
-                        onOpenSearch = { navController.navigate(ExtraRoutes.SEARCH) },
+                        onOpenSearch = ::openSearchScreen,
                         onOpenMusicTab = { navigateToBottomTab(BottomNavDestination.MUSIC.route) },
                         onOpenSettings = { navigateToBottomTab(BottomNavDestination.SETTINGS.route) },
                         onOpenYouTubeItem = ::openYouTubeItem
@@ -162,21 +185,24 @@ fun MusicFlowAppRoot(
                     MusicScreen(
                         viewModel = musicViewModel,
                         playbackState = playbackState,
-                        onOpenFullPlayer = { navController.navigate(ExtraRoutes.FULL_PLAYER) }
+                        onOpenFullPlayer = { navController.navigate(ExtraRoutes.FULL_PLAYER) { launchSingleTop = true } },
+                        onOpenYouTubeQueue = ::openYouTubeQueue,
+                        onOpenSearch = ::openSearchScreen,
+                        onOpenSettings = { navigateToBottomTab(BottomNavDestination.SETTINGS.route) }
                     )
                 }
                 composable(BottomNavDestination.VIDEOS.route) {
                     VideosScreen(
                         viewModel = videosViewModel,
                         onOpenVideo = ::openYouTubeItem,
-                        onOpenSearch = { navController.navigate(ExtraRoutes.SEARCH) },
+                        onOpenSearch = ::openSearchScreen,
                         onOpenSettings = { navigateToBottomTab(BottomNavDestination.SETTINGS.route) }
                     )
                 }
                 composable(BottomNavDestination.LIBRARY.route) {
                     LibraryScreen(
                         viewModel = libraryViewModel,
-                        onOpenFullPlayer = { navController.navigate(ExtraRoutes.FULL_PLAYER) },
+                        onOpenFullPlayer = { navController.navigate(ExtraRoutes.FULL_PLAYER) { launchSingleTop = true } },
                         onOpenYouTubeItem = ::openYouTubeItem
                     )
                 }
@@ -187,7 +213,7 @@ fun MusicFlowAppRoot(
                     SearchScreen(
                         viewModel = searchViewModel,
                         onBack = { navController.popBackStack() },
-                        onOpenFullPlayer = { navController.navigate(ExtraRoutes.FULL_PLAYER) },
+                        onOpenFullPlayer = { navController.navigate(ExtraRoutes.FULL_PLAYER) { launchSingleTop = true } },
                         onOpenYouTubeItem = ::openYouTubeItem,
                         onOpenSettings = { navigateToBottomTab(BottomNavDestination.SETTINGS.route) }
                     )
@@ -211,12 +237,16 @@ fun MusicFlowAppRoot(
                     )
                 }
                 composable(ExtraRoutes.VIDEO_PLAYER) {
-                    val video = activeYouTubeVideo
-                    if (video != null) {
+                    if (activeYouTubeQueue.isNotEmpty()) {
                         VideoPlayerScreen(
-                            item = video,
+                            queue = activeYouTubeQueue,
+                            currentIndex = activeYouTubeIndex,
                             container = container,
                             isInPipMode = isInPipMode,
+                            onSelectIndex = { newIdx ->
+                                activeYouTubeIndex = newIdx.coerceIn(0, activeYouTubeQueue.lastIndex)
+                            },
+                            onPipEligibilityChanged = onPipEligibilityChanged,
                             onBack = { navController.popBackStack() },
                             onOpenChannel = { channelId, channelTitle ->
                                 videosViewModel.browseChannel(channelId, channelTitle)

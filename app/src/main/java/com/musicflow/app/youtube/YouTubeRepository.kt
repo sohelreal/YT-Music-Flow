@@ -107,7 +107,7 @@ class YouTubeRepository(
                     isLive = snippet.liveBroadcastContent == "live"
                 )
             }
-            YouTubePage(items = items, nextPageToken = response.nextPageToken, fromCache = false)
+            YouTubePage(items = items.distinctBy { "${it.type}_${it.id}" }, nextPageToken = response.nextPageToken, fromCache = false)
         }
     }
 
@@ -140,7 +140,7 @@ class YouTubeRepository(
                     isLive = snippet.liveBroadcastContent == "live"
                 )
             }
-            YouTubePage(items = items, nextPageToken = response.nextPageToken, fromCache = false)
+            YouTubePage(items = items.distinctBy { "${it.type}_${it.id}" }, nextPageToken = response.nextPageToken, fromCache = false)
         }
     }
 
@@ -171,8 +171,43 @@ class YouTubeRepository(
                     publishedAt = snippet.publishedAt.orEmpty().take(10)
                 )
             }
-            YouTubePage(items = items, nextPageToken = response.nextPageToken, fromCache = false)
+            YouTubePage(items = items.distinctBy { "${it.type}_${it.id}" }, nextPageToken = response.nextPageToken, fromCache = false)
         }
+    }
+
+    suspend fun getWorldPopularMusic(
+        regionCode: String?,
+        languageCode: String,
+        fallbackQuery: String,
+        pageToken: String? = null,
+        forceRefresh: Boolean = false
+    ): YouTubeResult<YouTubePage> {
+        if (!regionCode.isNullOrBlank()) {
+            val chartResult = getTrendingMusic(
+                regionCode = regionCode,
+                pageToken = pageToken,
+                forceRefresh = forceRefresh
+            )
+            if (chartResult is YouTubeResult.Success && chartResult.data.items.isNotEmpty()) {
+                return chartResult
+            }
+            if (chartResult is YouTubeResult.Error &&
+                (chartResult.type == YouTubeErrorType.MISSING_API_KEY ||
+                    chartResult.type == YouTubeErrorType.INVALID_API_KEY ||
+                    chartResult.type == YouTubeErrorType.QUOTA_EXCEEDED ||
+                    chartResult.type == YouTubeErrorType.NETWORK_ERROR)
+            ) {
+                return chartResult
+            }
+        }
+        return search(
+            query = fallbackQuery,
+            types = "video",
+            languageCode = languageCode,
+            pageToken = pageToken,
+            maxResults = 20,
+            forceRefresh = forceRefresh
+        )
     }
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {

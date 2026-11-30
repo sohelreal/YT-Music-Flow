@@ -5,7 +5,29 @@ import com.musicflow.app.domain.HomeSectionConfig
 import com.musicflow.app.domain.LanguageOption
 import com.musicflow.app.domain.YouTubeItemType
 
+data class WorldMusicRegion(
+    val id: String,
+    val label: String,
+    val regionCode: String?,
+    val languageCode: String,
+    val fallbackQuery: String
+)
+
 object DiscoveryCatalog {
+
+    val worldMusicRegions: List<WorldMusicRegion> = listOf(
+        WorldMusicRegion("global", "Global Top Hits", "US", "en", "latest popular official music video 2026"),
+        WorldMusicRegion("bd", "Bangladesh / বাংলা", "BD", "bn", "latest popular bangla song official music video"),
+        WorldMusicRegion("in", "India / Bollywood", "IN", "hi", "latest hindi bollywood hit song official video"),
+        WorldMusicRegion("uk", "UK & Europe", "GB", "en", "uk top hits official music video"),
+        WorldMusicRegion("kr", "K-Pop / Korea", "KR", "ko", "latest popular kpop official music video"),
+        WorldMusicRegion("latin", "Latin & Spanish", "ES", "es", "latest popular spanish latin music video"),
+        WorldMusicRegion("ar", "Arabic Hits", "SA", "ar", "latest popular arabic music video"),
+        WorldMusicRegion("jp", "J-Pop / Japan", "JP", "ja", "latest popular japanese music video"),
+        WorldMusicRegion("punjabi", "Punjabi Hits", null, "pa", "latest popular punjabi song official music video"),
+        WorldMusicRegion("islamic", "Islamic Nasheed", null, "bn", "popular islamic nasheed gojol official"),
+        WorldMusicRegion("chill", "Acoustic & Chill", null, "en", "relaxing acoustic pop chill music official")
+    )
 
     val supportedLanguages: List<LanguageOption> = listOf(
         LanguageOption("bn", "Bengali", "বাংলা", "BD", "popular bengali songs", "bengali natok cinema"),

@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -58,20 +60,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musicflow.app.domain.AudioTrack
 import com.musicflow.app.domain.PlaybackState
 import com.musicflow.app.domain.SortOrder
+import com.musicflow.app.domain.YouTubeItem
 import com.musicflow.app.ui.components.AddToPlaylistDialog
 import com.musicflow.app.ui.components.EmptyStateView
+import com.musicflow.app.ui.components.ErrorRetryView
 import com.musicflow.app.ui.components.TrackArtwork
 import com.musicflow.app.ui.components.TrackRow
+import com.musicflow.app.ui.components.YouTubeListRow
 import com.musicflow.app.utilities.AudioPermissionHelper
+import com.musicflow.app.utilities.DiscoveryCatalog
 import com.musicflow.app.utilities.ShareHelper
 
 @Composable
 fun MusicScreen(
     viewModel: MusicViewModel,
     playbackState: PlaybackState,
-    onOpenFullPlayer: () -> Unit
+    onOpenFullPlayer: () -> Unit,
+    onOpenYouTubeQueue: (List<YouTubeItem>, Int) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val sourceMode by viewModel.sourceMode.collectAsStateWithLifecycle()
+    val worldState by viewModel.worldMusicState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     var hasPermission by remember { mutableStateOf(AudioPermissionHelper.hasAudioPermission(context)) }
@@ -122,12 +133,13 @@ fun MusicScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Header bar
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            if (drillDownTitle != null) {
+            if (sourceMode == MusicSourceMode.LOCAL_DEVICE && drillDownTitle != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     IconButton(onClick = { drillDownTitle = null }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -135,37 +147,174 @@ fun MusicScreen(
                     Text(text = drillDownTitle.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
-                Text(text = "Local Music", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                Text(text = "Music", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             }
 
             Row {
-                IconButton(onClick = { safAudioPicker.launch(arrayOf("audio/*")) }) {
-                    Icon(Icons.Rounded.Folder, contentDescription = "Open audio file")
+                IconButton(onClick = onOpenSearch) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Search music")
                 }
-                Box {
-                    IconButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort tracks")
+                if (sourceMode == MusicSourceMode.LOCAL_DEVICE) {
+                    IconButton(onClick = { safAudioPicker.launch(arrayOf("audio/*")) }) {
+                        Icon(Icons.Rounded.Folder, contentDescription = "Open audio file")
                     }
-                    DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                        SortOrder.entries.forEach { order ->
-                            DropdownMenuItem(
-                                text = { Text(if (uiState.sortOrder == order) "${order.label} ✓" else order.label) },
-                                onClick = { sortMenuExpanded = false; viewModel.setSortOrder(order) }
-                            )
+                    Box {
+                        IconButton(onClick = { sortMenuExpanded = true }) {
+                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort tracks")
+                        }
+                        DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                            SortOrder.entries.forEach { order ->
+                                DropdownMenuItem(
+                                    text = { Text(if (uiState.sortOrder == order) "${order.label} ✓" else order.label) },
+                                    onClick = { sortMenuExpanded = false; viewModel.setSortOrder(order) }
+                                )
+                            }
                         }
                     }
-                }
-                IconButton(onClick = { viewModel.scanDeviceMusic() }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan audio")
+                    IconButton(onClick = { viewModel.scanDeviceMusic() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Rescan local audio")
+                    }
+                } else {
+                    IconButton(onClick = viewModel::refreshWorldMusic) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh world music")
+                    }
                 }
             }
         }
 
+        // Top Mode Switcher: World Latest Hits vs On This Phone (Offline)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            MusicSourceMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = sourceMode == mode,
+                    onClick = {
+                        drillDownTitle = null
+                        viewModel.setSourceMode(mode)
+                    },
+                    label = { Text(mode.label) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (mode == MusicSourceMode.WORLD_HITS) Icons.Rounded.Public else Icons.Rounded.Audiotrack,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+        }
+
+        if (sourceMode == MusicSourceMode.WORLD_HITS) {
+            // World Music Region / Genre Chips
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(DiscoveryCatalog.worldMusicRegions, key = { "region_${it.id}" }) { region ->
+                    FilterChip(
+                        selected = worldState.selectedRegion.id == region.id,
+                        onClick = { viewModel.selectWorldRegion(region) },
+                        label = { Text(region.label) }
+                    )
+                }
+            }
+
+            when {
+                worldState.isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                worldState.errorMessage != null && worldState.tracks.isEmpty() -> {
+                    ErrorRetryView(
+                        message = worldState.errorMessage.orEmpty(),
+                        errorType = worldState.errorType,
+                        onRetry = viewModel::refreshWorldMusic,
+                        onOpenSettings = onOpenSettings
+                    )
+                }
+                worldState.tracks.isEmpty() -> {
+                    EmptyStateView(
+                        icon = Icons.Rounded.Public,
+                        title = "No Music Found",
+                        subtitle = "Try another region or tap retry to load the latest popular songs.",
+                        actionLabel = "Retry",
+                        onAction = viewModel::refreshWorldMusic
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 110.dp)
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { onOpenYouTubeQueue(worldState.tracks, 0) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Play All (${worldState.tracks.size})")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val shuffled = worldState.tracks.shuffled()
+                                        onOpenYouTubeQueue(shuffled, 0)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Shuffle, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Shuffle")
+                                }
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = worldState.tracks,
+                            key = { idx, item -> "world_${idx}_${item.id}" }
+                        ) { idx, item ->
+                            YouTubeListRow(
+                                item = item,
+                                onClick = { onOpenYouTubeQueue(worldState.tracks, idx) },
+                                onWatchLaterClick = { viewModel.saveOnlineTrackWatchLater(item) }
+                            )
+                        }
+
+                        if (worldState.nextPageToken != null) {
+                            item {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (worldState.isLoadingMore) {
+                                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                    } else {
+                                        OutlinedButton(onClick = viewModel::loadMoreWorldMusic) {
+                                            Text("Load More Songs")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // ---------------- LOCAL DEVICE OFFLINE MUSIC ----------------
         if (!hasPermission && uiState.tracks.isEmpty()) {
             EmptyStateView(
                 icon = Icons.Rounded.Audiotrack,
-                title = "Access Your Offline Music",
-                subtitle = "Grant audio permission to browse MP3, M4A, AAC, FLAC, and WAV files stored on your device, or pick a file directly.",
+                title = "Offline Background Music",
+                subtitle = "Grant audio permission to play MP3, M4A, AAC, FLAC, and WAV files from your phone in the background with screen off, or pick an audio file directly.",
                 actionLabel = "Grant Audio Access",
                 onAction = { audioPermissionLauncher.launch(AudioPermissionHelper.requiredAudioPermission()) }
             )
@@ -179,7 +328,7 @@ fun MusicScreen(
 
         if (drillDownTitle != null) {
             LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                itemsIndexed(drillDownTracks, key = { _, t -> t.id }) { idx, track ->
+                itemsIndexed(drillDownTracks, key = { idx, t -> "drill_${idx}_${t.id}" }) { idx, track ->
                     TrackRow(
                         track = track,
                         isPlaying = playbackState.currentTrack?.id == track.id,
@@ -230,8 +379,8 @@ fun MusicScreen(
                 if (uiState.tracks.isEmpty()) {
                     EmptyStateView(
                         icon = Icons.Rounded.Audiotrack,
-                        title = "No Local Audio Found",
-                        subtitle = "Add MP3, M4A, AAC, FLAC, or WAV files to your device, or tap the folder icon above to open a file.",
+                        title = "No Local Audio Files Found",
+                        subtitle = "Store MP3, M4A, AAC, FLAC, or WAV files on your phone for screen-off background playback, or switch to 'World Latest Hits' above.",
                         actionLabel = "Pick Audio File",
                         onAction = { safAudioPicker.launch(arrayOf("audio/*")) }
                     )
@@ -249,7 +398,7 @@ fun MusicScreen(
                                 }
                             }
                         }
-                        itemsIndexed(uiState.tracks, key = { _, t -> t.id }) { idx, track ->
+                        itemsIndexed(uiState.tracks, key = { idx, t -> "song_${idx}_${t.id}" }) { idx, track ->
                             TrackRow(
                                 track = track,
                                 isPlaying = playbackState.currentTrack?.id == track.id,
@@ -265,13 +414,12 @@ fun MusicScreen(
                     }
                 }
             }
-
             MusicTab.ALBUMS -> {
                 if (uiState.albums.isEmpty()) {
                     EmptyStateView(Icons.Rounded.Album, "No Albums", "Local albums will appear here after scanning.")
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(uiState.albums, key = { "${it.id}_${it.name}" }) { album ->
+                        itemsIndexed(uiState.albums, key = { idx, it -> "alb_${idx}_${it.id}_${it.name}" }) { _, album ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     drillDownTitle = album.name
@@ -290,13 +438,12 @@ fun MusicScreen(
                     }
                 }
             }
-
             MusicTab.ARTISTS -> {
                 if (uiState.artists.isEmpty()) {
                     EmptyStateView(Icons.Rounded.Person, "No Artists", "Local artists will appear here after scanning.")
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(uiState.artists, key = { it.name }) { artist ->
+                        itemsIndexed(uiState.artists, key = { idx, it -> "art_${idx}_${it.name}" }) { _, artist ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     drillDownTitle = artist.name
@@ -315,13 +462,12 @@ fun MusicScreen(
                     }
                 }
             }
-
             MusicTab.FOLDERS -> {
                 if (uiState.folders.isEmpty()) {
                     EmptyStateView(Icons.Rounded.Folder, "No Audio Folders", "Audio folders on your phone will appear here.")
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                        items(uiState.folders, key = { it.path }) { folder ->
+                        itemsIndexed(uiState.folders, key = { idx, it -> "fld_${idx}_${it.path}" }) { _, folder ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     drillDownTitle = folder.name
@@ -340,10 +486,9 @@ fun MusicScreen(
                     }
                 }
             }
-
             MusicTab.RECENTLY_ADDED -> {
                 LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                    itemsIndexed(uiState.recentlyAdded, key = { _, t -> t.id }) { idx, track ->
+                    itemsIndexed(uiState.recentlyAdded, key = { idx, t -> "rec_${idx}_${t.id}" }) { idx, track ->
                         TrackRow(
                             track = track,
                             isPlaying = playbackState.currentTrack?.id == track.id,
@@ -358,13 +503,12 @@ fun MusicScreen(
                     }
                 }
             }
-
             MusicTab.FAVORITES -> {
                 if (uiState.favorites.isEmpty()) {
                     EmptyStateView(Icons.Rounded.Audiotrack, "No Favorites Yet", "Tap the heart icon on any song to save it here.")
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp)) {
-                        itemsIndexed(uiState.favorites, key = { _, t -> t.id }) { idx, track ->
+                        itemsIndexed(uiState.favorites, key = { idx, t -> "fav_${idx}_${t.id}" }) { idx, track ->
                             TrackRow(
                                 track = track,
                                 isPlaying = playbackState.currentTrack?.id == track.id,

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.AlertDialog
@@ -88,6 +89,7 @@ fun MiniPlayerBar(
     playbackState: PlaybackState,
     onBarClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onStop: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -134,6 +136,9 @@ fun MiniPlayerBar(
                         imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playbackState.isPlaying) "Pause" else "Play"
                     )
+                }
+                IconButton(onClick = onStop) {
+                    Icon(imageVector = Icons.Rounded.Stop, contentDescription = "Stop playback")
                 }
                 IconButton(onClick = onNext) {
                     Icon(imageVector = Icons.Rounded.SkipNext, contentDescription = "Next track")

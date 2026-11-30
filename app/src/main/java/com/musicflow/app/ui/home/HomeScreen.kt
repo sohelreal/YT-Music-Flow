@@ -58,7 +58,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenMusicTab: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenYouTubeItem: (YouTubeItem) -> Unit
+    onOpenYouTubeItem: (YouTubeItem, List<YouTubeItem>, Int) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
@@ -140,9 +140,10 @@ fun HomeScreen(
         if (recentlyWatched.isNotEmpty()) {
             item {
                 SectionHeader(title = "Continue Watching")
+                val recentList = recentlyWatched.take(10)
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(recentlyWatched.take(10), key = { it.id }) { video ->
-                        YouTubeHorizontalCard(item = video, onClick = { onOpenYouTubeItem(video) })
+                    itemsIndexed(recentList, key = { idx, video -> "rw_${idx}_${video.id}" }) { idx, video ->
+                        YouTubeHorizontalCard(item = video, onClick = { onOpenYouTubeItem(video, recentList, idx) })
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -218,8 +219,8 @@ fun HomeScreen(
                     }
                     else -> {
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(section.items, key = { "${section.config.id}_${it.id}" }) { ytItem ->
-                                YouTubeHorizontalCard(item = ytItem, onClick = { onOpenYouTubeItem(ytItem) })
+                            itemsIndexed(section.items, key = { idx, ytItem -> "${section.config.id}_${idx}_${ytItem.id}" }) { idx, ytItem ->
+                                YouTubeHorizontalCard(item = ytItem, onClick = { onOpenYouTubeItem(ytItem, section.items, idx) })
                             }
                         }
                     }
